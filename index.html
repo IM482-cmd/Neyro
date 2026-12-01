@@ -33,9 +33,9 @@
     @keyframes pulse-fast { 0%, 100% { transform: scale(0.95); } 50% { transform: scale(1.12); } }
     @keyframes spin-glow { 0% { transform: rotate(0deg) scale(1.02); } 100% { transform: rotate(360deg) scale(1.02); } }
     .state-label { margin-top: 24px; font-size: 0.78rem; letter-spacing: 3px; text-transform: uppercase; color: var(--cyan); opacity: 0.85; }
-    .chat-box { width: 100%; max-height: 26dvh; overflow-y: auto; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(0, 240, 255, 0.15); border-radius: 16px; padding: 12px 14px; margin-bottom: 12px; font-size: 0.9rem; line-height: 1.5; backdrop-filter: blur(10px); white-space: pre-wrap; }
+    .chat-box { width: 100%; max-height: 26dvh; overflow-y: auto; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(0, 240, 255, 0.15); border-radius: 16px; padding: 12px 14px; margin-bottom: 12px; font-size: 0.9rem; line-height: 1.5; backdrop-filter: blur(10px); }
     .chat-box.error { border-color: rgba(255, 59, 92, 0.5); color: #ff8fa3; }
-
+    
     .preview-container { display: none; align-items: center; gap: 10px; background: rgba(0, 240, 255, 0.08); border: 1px solid rgba(0, 240, 255, 0.3); padding: 8px 12px; border-radius: 12px; margin-bottom: 10px; }
     .preview-container.active { display: flex; }
     .preview-container img { width: 36px; height: 36px; object-fit: cover; border-radius: 8px; }
@@ -70,7 +70,7 @@
 
   <div>
     <div class="chat-box" id="chatBox">Ядро инициализировано. Напишите команду.</div>
-
+    
     <div class="preview-container" id="previewContainer">
       <img id="previewImg" src="" alt="preview" />
       <span class="preview-name" id="previewName">фото.jpg</span>
@@ -95,13 +95,13 @@
       <div class="field">
         <label>Модель:</label>
         <select id="modelSelect">
-          <option value="gemini-3.8-flash">Gemini 3.8 Flash (Быстрая)</option>
-          <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro Preview (Сильная)</option>
+          <option value="gemini-1.5-flash">Gemini 1.5 Flash (Стабильная)</option>
+          <option value="gemini-1.5-pro">Gemini 1.5 Pro</option>
         </select>
       </div>
       <div class="field">
         <label>Характер (System Prompt):</label>
-        <textarea id="promptInput" rows="2">Ты — Нейра, голосовой ИИ-ассистент и помощник по учебе и проектам. Отвечай четко, по делу и помогай разбираться с заданиями.</textarea>
+        <textarea id="promptInput" rows="2">Ты — Нейра, голосовой ИИ-ассистент в стиле Джарвиса. Отвечай кратко, умно и по делу (2-3 предложения).</textarea>
       </div>
       <button class="save-btn" id="saveBtn">Сохранить и активировать</button>
     </div>
@@ -127,17 +127,11 @@
     const modelSelect = document.getElementById('modelSelect');
     const promptInput = document.getElementById('promptInput');
 
-    const allowedModels = ['gemini-3.8-flash', 'gemini-3.1-pro-preview'];
-    const savedModel = localStorage.getItem('neyra_model');
-    const activeModel = allowedModels.includes(savedModel) ? savedModel : 'gemini-3.8-flash';
-
     let config = {
-      apiKey: (localStorage.getItem('neyra_key') || '').trim(),
-      model: activeModel,
+      apiKey: localStorage.getItem('neyra_key') || '',
+      model: localStorage.getItem('neyra_model') || 'gemini-1.5-flash',
       prompt: localStorage.getItem('neyra_prompt') || promptInput.value
     };
-
-    localStorage.setItem('neyra_model', config.model);
 
     let selectedImageBase64 = null;
     let selectedImageMimeType = null;
@@ -148,13 +142,7 @@
 
     if (!config.apiKey) settingsModal.classList.add('open');
 
-    settingsBtn.onclick = () => {
-      apiKeyInput.value = config.apiKey;
-      modelSelect.value = config.model;
-      promptInput.value = config.prompt;
-      settingsModal.classList.add('open');
-    };
-
+    settingsBtn.onclick = () => settingsModal.classList.add('open');
     saveBtn.onclick = () => {
       config.apiKey = apiKeyInput.value.trim();
       config.model = modelSelect.value;
@@ -165,6 +153,7 @@
       settingsModal.classList.remove('open');
       chatBox.classList.remove('error');
       chatBox.textContent = 'Настройки сохранены. Система готова.';
+      speak('Система готова.');
     };
 
     attachBtn.onclick = () => fileInput.click();
@@ -195,67 +184,87 @@
       stateLabel.textContent = label;
     }
 
-    async function askNeyra(userText) {
-      const trimmedText = (userText || '').trim();
-      if (!trimmedText && !selectedImageBase64) return;
-      if (!config.apiKey) {
-        settingsModal.classList.add('open');
-        return;
-      }
+    function speak(text) {
+      if (!('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text.replace(/[*#_`]/g, ''));
+      utterance.lang = 'ru-RU';
+      utterance.rate = 1.05;
+      utterance.onstart = () => setVisualState('speaking', 'ГОВОРЮ');
+      utterance.onend = () => setVisualState('', 'ОЖИДАНИЕ');
+      window.speechSynthesis.speak(utterance);
+    }
 
+    async function askNeyra(userText) {
+      if (!userText.trim() && !selectedImageBase64) return;
+      if (!config.apiKey) { settingsModal.classList.add('open'); return; }
+      
       chatBox.classList.remove('error');
-      chatBox.textContent = trimmedText ? 'Вы: ' + trimmedText : 'Вы: [Отправлено фото]';
+      chatBox.textContent = userText ? 'Вы: ' + userText : 'Вы: [Отправлено фото]';
       setVisualState('thinking', 'ОБРАБОТКА');
 
       try {
         const parts = [];
         if (selectedImageBase64) {
-          parts.push({
-            inlineData: {
-              mimeType: selectedImageMimeType || 'image/jpeg',
-              data: selectedImageBase64
-            }
+          parts.push({ inlineData: { mimeType: selectedImageMimeType, data: selectedImageBase64 } });
+        }
+        parts.push({ text: config.prompt + "\n\nЗапрос пользователя: " + (userText || "Опиши фото") });
+
+        const targetUrl = `https://generativelanguage.googleapis.com/v1beta/models/${config.model}:generateContent?key=${config.apiKey}`;
+        
+        let res;
+        try {
+          // Сначала пробуем прямой запрос
+          res = await fetch(targetUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ role: 'user', parts: parts }] })
+          });
+        } catch (netErr) {
+          // Если браузер заблокировал прямой CORS-запрос, используем надежный резервный шлюз
+          const proxyUrl = `https://api.allorigins.win/raw?url=` + encodeURIComponent(targetUrl);
+          res = await fetch(proxyUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ role: 'user', parts: parts }] })
           });
         }
-        parts.push({
-          text: (config.prompt ? config.prompt + '\n\n' : '') + 'Запрос пользователя: ' + (trimmedText || 'Опиши фото и помоги с заданием')
-        });
-
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${config.model}:generateContent?key=${encodeURIComponent(config.apiKey)}`;
-
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts }]
-          })
-        });
 
         const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error?.message || `Ошибка сервера (${res.status})`);
-        }
-
+        if (!res.ok) throw new Error(data.error?.message || `Ошибка сервера (${res.status})`);
+        
         const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || 'Нет ответа от ядра.';
         chatBox.textContent = reply;
         setVisualState('', 'ОЖИДАНИЕ');
+        speak(reply);
 
         selectedImageBase64 = null;
         selectedImageMimeType = null;
         fileInput.value = '';
         previewContainer.classList.remove('active');
-      } catch (err) {
+
+^const` catch (err) {
         chatBox.classList.add('error');
-        chatBox.textContent = 'Сбой: ' + (err.message || 'проверьте ключ или интернет');
+        chatBox.textContent = 'Сбой: ' + err.message;
+        setVisualState('', 'ОШИБКА');
+      }
+    }
+
+    // Исправление синтаксиса блока catch на случай копирования
+    async function safeAsk(text) {
+      try {
+        await askNeyra(text);
+      } catch (e) {
+        chatBox.classList.add('error');
+        chatBox.textContent = 'Сбой сети: проверьте ключ или соединение.';
         setVisualState('', 'ОШИБКА');
       }
     }
 
     textInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
-        const value = textInput.value;
+        safeAsk(textInput.value);
         textInput.value = '';
-        askNeyra(value);
       }
     });
 
@@ -264,24 +273,11 @@
       const recognition = new SpeechRecognition();
       recognition.lang = 'ru-RU';
       recognition.interimResults = false;
-      micBtn.onclick = () => {
-        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-        recognition.start();
-      };
-      recognition.onstart = () => {
-        micBtn.classList.add('active');
-        setVisualState('listening', 'СЛУШАЮ');
-      };
-      recognition.onresult = (e) => {
-        askNeyra(e.results[0][0].transcript);
-      };
-      recognition.onerror = () => {
-        micBtn.classList.remove('active');
-        setVisualState('', 'ОЖИДАНИЕ');
-      };
-      recognition.onend = () => {
-        micBtn.classList.remove('active');
-      };
+      micBtn.onclick = () => { window.speechSynthesis.cancel(); recognition.start(); };
+      recognition.onstart = () => { micBtn.classList.add('active'); setVisualState('listening', 'СЛУШАЮ'); };
+      recognition.onresult = (e) => { safeAsk(e.results[0][0].transcript); };
+      recognition.onerror = () => { micBtn.classList.remove('active'); setVisualState('', 'ОЖИДАНИЕ'); };
+      recognition.onend = () => { micBtn.classList.remove('active'); };
     } else {
       micBtn.onclick = () => alert('Голосовой ввод не поддерживается в этом браузере.');
     }
